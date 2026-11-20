@@ -8,7 +8,7 @@ Idea: Self-chosen (Study Group Scheduler). Extra rule from instructor: None.
 
 ## Live Demo
 
-*Deployment in progress — Live demo link will be active once deployed to GitHub Pages.*
+[Study Group Scheduler Live Demo](https://tshahbese24seecs.github.io/study-group-scheduler/)
 
 ## Screenshots
 
