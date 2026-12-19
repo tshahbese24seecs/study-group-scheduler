@@ -1,2 +1,5 @@
-/db/*.sqlite
-/db/*.sqlite-*
+node_modules/
+client/dist/
+.env
+*.log
+.DS_Store
