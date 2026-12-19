@@ -1,901 +1,681 @@
-// 1. Available course listings
-const COURSES = [
-  { code: "PHY-102", name: "Applied Physics" },
-  { code: "MATH-101", name: "Calculus and Analytical Geometry" },
-  { code: "MATH-121", name: "Linear Algebra and ODEs" },
-  { code: "CS-212", name: "OOP" },
-  { code: "CS-252", name: "DSA" },
-  { code: "CS-344", name: "Web Engineering" }
-];
+'use strict';
 
-// 2. Initial seed session records
-const SEED_SESSIONS = [
-  {
-    id: "1",
-    course: "PHY-102",
-    topic: "Electromagnetism",
-    date: "2026-11-18",
-    start: "18:00",
-    end: "20:00",
-    capacity: 5,
-    location: "C2",
-    organizer: "Ali",
-    attendees: ["Ali", "Ahmed", "Asad", "Arsalan", "Adil"]
-  },
-  {
-    id: "2",
-    course: "MATH-101",
-    topic: "Differentiability",
-    date: "2026-11-18",
-    start: "20:00",
-    end: "21:00",
-    capacity: 8,
-    location: "C2",
-    organizer: "Fatima",
-    attendees: ["Fatima", "Anam", "Noor", "Sadia", "Khadija"]
-  },
-  {
-    id: "3",
-    course: "MATH-121",
-    topic: "Vector Spaces",
-    date: "2026-11-25",
-    start: "17:00",
-    end: "19:00",
-    capacity: 4,
-    location: "Retro",
-    organizer: "Abdullah",
-    attendees: ["Abdullah", "Haroon", "Hamza", "Hashim"]
-  },
-  {
-    id: "4",
-    course: "CS-212",
-    topic: "Implicit Constructors",
-    date: "2026-11-22",
-    start: "09:00",
-    end: "12:00",
-    capacity: 6,
-    location: "Library",
-    organizer: "Zainab",
-    attendees: ["Zainab", "Bilal", "Hira"]
-  },
-  {
-    id: "5",
-    course: "MATH-101",
-    topic: "Rules of Differentiation",
-    date: "2026-11-21",
-    start: "12:00",
-    end: "14:00",
-    capacity: 2,
-    location: "Library",
-    organizer: "Usman",
-    attendees: ["Usman"]
-  },
-  {
-    id: "6",
-    course: "CS-252",
-    topic: "AVL Trees",
-    date: "2026-11-21",
-    start: "17:00",
-    end: "18:00",
-    capacity: 4,
-    location: "Computing Lab 3",
-    organizer: "Hassan",
-    attendees: ["Hassan", "Maryam"]
-  },
-  {
-    id: "7",
-    course: "CS-344",
-    topic: "Node.js",
-    date: "2026-11-25",
-    start: "16:00",
-    end: "18:00",
-    capacity: 3,
-    location: "Retro",
-    organizer: "Daniyal",
-    attendees: ["Daniyal", "Sadiqa"]
-  }
-];
+/* ==========================================================================
+   1.  Configuration and State
+   ========================================================================== */
+const API = 'api/sessions.php';
 
-// 3. Storage keys for persisting data in localStorage
-const STORAGE_KEY_SESSIONS = "study_group_sessions";
-const STORAGE_KEY_USER = "study_group_user";
-
-// 4. Central runtime application state
 const state = {
-  sessions: [],
-  currentUser: ""
+  sessions: [],       // All sessions from the server
+  currentUser: '',    // Name from PHP session
+  editId: null        // Session id being edited (null = create mode)
 };
 
-// 5. Storage functions with fallback protection
-// Loads sessions from storage, falling back to a deep copy of seed sessions if absent or invalid.
-function loadSessions() {
-  try {
-    const stored = localStorage.getItem(STORAGE_KEY_SESSIONS);
-    if (stored) {
-      const parsed = JSON.parse(stored);
-      if (Array.isArray(parsed)) {
-        return parsed;
-      }
-    }
-  } catch (err) {}
-  const seedCopy = JSON.parse(JSON.stringify(SEED_SESSIONS));
-  saveSessions(seedCopy);
-  return seedCopy;
+let statusTimer = null;
+
+/* ==========================================================================
+   2.  Pure Helpers (kept from Assignment 1)
+   ========================================================================== */
+// Converts "HH:MM" to minutes since midnight.
+function toMinutes(t) {
+  const [h, m] = t.split(':').map(Number);
+  return h * 60 + m;
 }
 
-// Writes the sessions array (defaulting to state.sessions) to localStorage.
-function saveSessions(sessions = state.sessions) {
-  try {
-    localStorage.setItem(STORAGE_KEY_SESSIONS, JSON.stringify(sessions));
-  } catch (err) {}
+// Formats "HH:MM" into 12-hour display like "6:00 PM".
+function formatTime(t) {
+  const [h, m] = t.split(':').map(Number);
+  return `${h % 12 || 12}:${String(m).padStart(2, '0')} ${h >= 12 ? 'PM' : 'AM'}`;
 }
 
-// Restores state.sessions to a fresh deep copy of the seed sessions and saves it.
-function resetSessions() {
-  state.sessions = JSON.parse(JSON.stringify(SEED_SESSIONS));
-  saveSessions();
-  return state.sessions;
+// Formats "YYYY-MM-DD" into "Wed, 18 Nov".
+function formatDate(d) {
+  const [y, mo, da] = d.split('-').map(Number);
+  const days = ['Sun','Mon','Tue','Wed','Thu','Fri','Sat'];
+  const months = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
+  const dt = new Date(y, mo - 1, da);
+  return `${days[dt.getDay()]}, ${da} ${months[mo - 1]}`;
 }
 
-// Reads the current user's name from localStorage, returning an empty string if unset.
-function loadCurrentUser() {
-  try {
-    const stored = localStorage.getItem(STORAGE_KEY_USER);
-    return stored !== null ? stored : "";
-  } catch (err) {
-    return "";
-  }
+// Returns full weekday name from "YYYY-MM-DD" (timezone-safe).
+function getWeekday(d) {
+  const [y, m, da] = d.split('-').map(Number);
+  return ['Sunday','Monday','Tuesday','Wednesday','Thursday','Friday','Saturday'][new Date(y, m - 1, da).getDay()];
 }
 
-// Updates the current user's name in state and persists it to localStorage.
-function saveCurrentUser(name) {
-  state.currentUser = typeof name === "string" ? name : "";
-  try {
-    localStorage.setItem(STORAGE_KEY_USER, state.currentUser);
-  } catch (err) {}
-}
-
-// 6. Pure helper functions
-// Converts an "HH:MM" 24-hour time string to total minutes since midnight.
-function toMinutes(timeStr) {
-  const [hours, minutes] = timeStr.split(":").map(Number);
-  return hours * 60 + minutes;
-}
-
-// Converts an "HH:MM" 24-hour time string into a 12-hour formatted string like "3:30 PM".
-function formatTime(timeStr) {
-  const [h, m] = timeStr.split(":").map(Number);
-  const period = h >= 12 ? "PM" : "AM";
-  const hour12 = h % 12 || 12;
-  const minutesFormatted = String(m).padStart(2, "0");
-  return `${hour12}:${minutesFormatted} ${period}`;
-}
-
-// Converts a "YYYY-MM-DD" date string into a readable date string like "Mon, 16 Nov".
-function formatDate(dateStr) {
-  const [y, m, d] = dateStr.split("-").map(Number);
-  const weekdays = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
-  const months = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
-  const date = new Date(y, m - 1, d);
-  return `${weekdays[date.getDay()]}, ${d} ${months[m - 1]}`;
-}
-
-// Calculates the full weekday name for a "YYYY-MM-DD" string without timezone offset bugs.
-function getWeekday(dateStr) {
-  const [y, m, d] = dateStr.split("-").map(Number);
-  const date = new Date(y, m - 1, d);
-  const days = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
-  return days[date.getDay()];
-}
-
-// Looks up a course code and returns "CODE - Name", or returns the raw code if not found.
+// Looks up course label from the filter-course <select> options.
 function getCourseLabel(code) {
-  const course = COURSES.find(c => c.code === code);
-  return course ? `${course.code} - ${course.name}` : code;
+  const opt = document.querySelector(`#filter-course option[value="${CSS.escape(code)}"]`);
+  return opt ? opt.textContent : code;
 }
 
-// 7. Data initialization
-// Populates application state with sessions and the current user from storage.
-function initData() {
-  state.sessions = loadSessions();
-  state.currentUser = loadCurrentUser();
+// True when attendees.length >= capacity.
+function isFull(s) { return s.attendee_count >= s.capacity; }
+
+// True when trimmed name is in the attendees array.
+function hasJoined(s, name) {
+  if (!name) return false;
+  const n = name.trim().toLowerCase();
+  return s.attendees.some(a => a.trim().toLowerCase() === n);
 }
 
-
-// 8. Session state and sorting helpers
-// Returns true if a session has reached maximum attendee capacity.
-function isFull(session) {
-  return session.attendees.length >= session.capacity;
+/* ==========================================================================
+   3.  CSRF Token
+   ========================================================================== */
+function getCsrfToken() {
+  return document.querySelector('meta[name="csrf-token"]')?.content || '';
 }
 
-// Checks if a trimmed, case-insensitive user name is present in attendees.
-function hasJoined(session, name) {
-  if (!name || typeof name !== "string") return false;
-  const trimmed = name.trim().toLowerCase();
-  if (!trimmed) return false;
-  return session.attendees.some(att => att.trim().toLowerCase() === trimmed);
+/* ==========================================================================
+   4.  API Layer  (fetch + async/await)
+   ========================================================================== */
+// Fetches all sessions from the server.
+async function loadSessions() {
+  const res = await fetch(API);
+  if (!res.ok) throw new Error('Failed to load sessions');
+  const data = await res.json();
+  state.sessions = data.sessions;
+  state.currentUser = data.currentUser;
+  return data;
 }
 
-// Returns a new array of sessions sorted chronologically by date and start time.
-function sortSessions(list) {
-  return [...list].sort((a, b) => {
-    if (a.date !== b.date) {
-      return a.date.localeCompare(b.date);
-    }
-    return toMinutes(a.start) - toMinutes(b.start);
+// Sends a POST action to the API with CSRF protection.
+async function apiPost(action, payload = {}) {
+  const res = await fetch(API, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      'X-CSRF-TOKEN': getCsrfToken()
+    },
+    body: JSON.stringify({ action, ...payload })
   });
+  let json;
+  try {
+    json = await res.json();
+  } catch {
+    throw new Error('The server returned an invalid response.');
+  }
+  if (!res.ok) {
+    if (json.errors) {
+      const err = new Error('Validation failed');
+      err.fieldErrors = json.errors;
+      throw err;
+    }
+    throw new Error(json.error || 'Request failed');
+  }
+  return json;
 }
 
-// 9. Filter management
-// Retrieves current values from all browse filter inputs.
+/* ==========================================================================
+   5.  Status Feedback
+   ========================================================================== */
+// Displays a timed status message in the aria-live region.
+function showStatus(message, type) {
+  const el = document.getElementById('status-region');
+  if (!el) return;
+  if (statusTimer) { clearTimeout(statusTimer); statusTimer = null; }
+  el.textContent = message;
+  el.classList.remove('status--success', 'status--error');
+  if (type === 'success') el.classList.add('status--success');
+  else if (type === 'error') el.classList.add('status--error');
+  statusTimer = setTimeout(() => {
+    el.textContent = '';
+    el.classList.remove('status--success', 'status--error');
+    statusTimer = null;
+  }, 5000);
+}
+
+// Shows a loading placeholder inside a container.
+function showLoading(container) {
+  container.textContent = '';
+  const p = document.createElement('p');
+  p.className = 'empty-schedule-message';
+  p.textContent = 'Loading…';
+  container.appendChild(p);
+}
+
+/* ==========================================================================
+   6.  Session Card Rendering
+   ========================================================================== */
+// Builds a session card article element from server data.
+function createSessionCard(session) {
+  const card = document.createElement('article');
+  card.className = 'session-card' + (isFull(session) ? ' session-card--full' : '');
+
+  const title = document.createElement('h3');
+  title.className = 'session-card__title';
+  title.textContent = session.topic;
+  card.appendChild(title);
+
+  const badge = document.createElement('span');
+  badge.className = 'session-card__badge';
+  badge.textContent = getCourseLabel(session.course_code);
+  card.appendChild(badge);
+
+  if (isFull(session)) {
+    const fb = document.createElement('span');
+    fb.className = 'session-card__badge';
+    fb.textContent = 'Full';
+    card.appendChild(fb);
+  }
+
+  const meta = document.createElement('div');
+  meta.className = 'session-card__meta';
+  const lines = [
+    `${getWeekday(session.session_date)}, ${formatDate(session.session_date)}`,
+    `${formatTime(session.start_time)} – ${formatTime(session.end_time)}`,
+    `Location: ${session.location}`,
+    `Organizer: ${session.organizer}`,
+    `${session.attendee_count} of ${session.capacity} spots taken`
+  ];
+  lines.forEach(text => {
+    const span = document.createElement('span');
+    span.textContent = text;
+    meta.appendChild(span);
+  });
+  card.appendChild(meta);
+
+  // Action buttons
+  const actions = document.createElement('div');
+  actions.className = 'session-card__actions';
+  const isOrganizer = state.currentUser &&
+    session.organizer.trim().toLowerCase() === state.currentUser.trim().toLowerCase();
+  const joined = hasJoined(session, state.currentUser);
+  const full = isFull(session);
+
+  if (joined) {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'btn btn-secondary';
+    btn.textContent = 'Leave';
+    btn.dataset.id = session.id;
+    btn.dataset.action = 'leave';
+    btn.setAttribute('aria-label', `Leave ${session.topic}`);
+    if (isOrganizer) btn.disabled = true;
+    actions.appendChild(btn);
+  } else {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'btn btn-primary';
+    btn.dataset.id = session.id;
+    btn.dataset.action = 'join';
+    btn.setAttribute('aria-label', `Join ${session.topic}`);
+    if (full) { btn.textContent = 'Full'; btn.disabled = true; }
+    else { btn.textContent = 'Join'; }
+    actions.appendChild(btn);
+  }
+
+  // Organizer-only: Edit and Delete
+  if (isOrganizer) {
+    const editBtn = document.createElement('button');
+    editBtn.type = 'button';
+    editBtn.className = 'btn btn-secondary';
+    editBtn.textContent = 'Edit';
+    editBtn.dataset.id = session.id;
+    editBtn.dataset.action = 'edit';
+    editBtn.setAttribute('aria-label', `Edit ${session.topic}`);
+    actions.appendChild(editBtn);
+
+    const delBtn = document.createElement('button');
+    delBtn.type = 'button';
+    delBtn.className = 'btn btn-secondary';
+    delBtn.textContent = 'Delete';
+    delBtn.dataset.id = session.id;
+    delBtn.dataset.action = 'delete';
+    delBtn.setAttribute('aria-label', `Delete ${session.topic}`);
+    delBtn.style.color = 'var(--color-danger)';
+    delBtn.style.borderColor = 'var(--color-danger)';
+    actions.appendChild(delBtn);
+  }
+
+  card.appendChild(actions);
+  return card;
+}
+
+/* ==========================================================================
+   7.  Browse Panel — Filter + Render
+   ========================================================================== */
+// Reads filter control values from the DOM.
 function getFilters() {
-  const courseEl = document.getElementById("filter-course");
-  const dayEl = document.getElementById("filter-day");
-  const keywordEl = document.getElementById("filter-keyword");
-  const hideFullEl = document.getElementById("filter-hide-full");
   return {
-    course: courseEl ? courseEl.value : "",
-    day: dayEl ? dayEl.value : "",
-    keyword: keywordEl ? keywordEl.value : "",
-    hideFull: hideFullEl ? hideFullEl.checked : false
+    course:   document.getElementById('filter-course')?.value || '',
+    day:      document.getElementById('filter-day')?.value || '',
+    keyword:  document.getElementById('filter-keyword')?.value || '',
+    hideFull: document.getElementById('filter-hide-full')?.checked || false
   };
 }
 
-// Filters sessions matching all active course, weekday, keyword, and capacity criteria.
-function filterSessions(sessions, filters) {
-  const kw = (filters.keyword || "").trim().toLowerCase();
-  return sessions.filter(session => {
-    if (filters.course && session.course !== filters.course) {
-      return false;
-    }
-    if (filters.day && getWeekday(session.date) !== filters.day) {
-      return false;
-    }
-    if (filters.hideFull && isFull(session)) {
-      return false;
-    }
+// Client-side filter logic (matches all active criteria).
+function filterSessions(sessions, f) {
+  const kw = (f.keyword || '').trim().toLowerCase();
+  return sessions.filter(s => {
+    if (f.course && s.course_code !== f.course) return false;
+    if (f.day && getWeekday(s.session_date) !== f.day) return false;
+    if (f.hideFull && isFull(s)) return false;
     if (kw) {
-      const courseLabel = getCourseLabel(session.course).toLowerCase();
-      const match =
-        session.topic.toLowerCase().includes(kw) ||
-        session.location.toLowerCase().includes(kw) ||
-        session.organizer.toLowerCase().includes(kw) ||
-        courseLabel.includes(kw);
-      if (!match) return false;
+      const label = getCourseLabel(s.course_code).toLowerCase();
+      if (![s.topic, s.location, s.organizer].some(v => v.toLowerCase().includes(kw))
+          && !label.includes(kw)) return false;
     }
     return true;
   });
 }
 
-// Populates course options into the filter select element from COURSES.
-function populateFilterOptions() {
-  const courseSelect = document.getElementById("filter-course");
-  if (courseSelect && courseSelect.options.length <= 1) {
-    COURSES.forEach(course => {
-      const opt = document.createElement("option");
-      opt.value = course.code;
-      opt.textContent = getCourseLabel(course.code);
-      courseSelect.appendChild(opt);
-    });
-  }
-  const daySelect = document.getElementById("filter-day");
-  if (daySelect && daySelect.options.length <= 1) {
-    const days = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"];
-    days.forEach(day => {
-      const opt = document.createElement("option");
-      opt.value = day;
-      opt.textContent = day;
-      daySelect.appendChild(opt);
-    });
-  }
+// Sorts sessions by date then start time.
+function sortSessions(list) {
+  return [...list].sort((a, b) =>
+    a.session_date !== b.session_date
+      ? a.session_date.localeCompare(b.session_date)
+      : toMinutes(a.start_time) - toMinutes(b.start_time));
 }
 
-// 10. Card creation and rendering
-// Creates a safe DOM card element representing a single session.
-function createSessionCard(session) {
-  const card = document.createElement("article");
-  card.className = "session-card" + (isFull(session) ? " session-card--full" : "");
-
-  const title = document.createElement("h3");
-  title.className = "session-card__title";
-  title.textContent = session.topic;
-  card.appendChild(title);
-
-  const courseBadge = document.createElement("span");
-  courseBadge.className = "session-card__badge";
-  courseBadge.textContent = getCourseLabel(session.course);
-  card.appendChild(courseBadge);
-
-  if (isFull(session)) {
-    const fullBadge = document.createElement("span");
-    fullBadge.className = "session-card__badge";
-    fullBadge.textContent = "Full";
-    card.appendChild(fullBadge);
-  }
-
-  const meta = document.createElement("div");
-  meta.className = "session-card__meta";
-
-  const dateLine = document.createElement("span");
-  dateLine.textContent = `${getWeekday(session.date)}, ${formatDate(session.date)}`;
-  meta.appendChild(dateLine);
-
-  const timeLine = document.createElement("span");
-  timeLine.textContent = `${formatTime(session.start)} - ${formatTime(session.end)}`;
-  meta.appendChild(timeLine);
-
-  const locLine = document.createElement("span");
-  locLine.textContent = `Location: ${session.location}`;
-  meta.appendChild(locLine);
-
-  const orgLine = document.createElement("span");
-  orgLine.textContent = `Organizer: ${session.organizer}`;
-  meta.appendChild(orgLine);
-
-  const spotsLine = document.createElement("span");
-  spotsLine.textContent = `${session.attendees.length} of ${session.capacity} spots taken`;
-  meta.appendChild(spotsLine);
-
-  card.appendChild(meta);
-
-  const actions = document.createElement("div");
-  actions.className = "session-card__actions";
-
-  const btn = document.createElement("button");
-  btn.type = "button";
-  btn.dataset.id = session.id;
-
-  const joined = hasJoined(session, state.currentUser);
-  const full = isFull(session);
-
-  if (joined) {
-    btn.textContent = "Leave";
-    btn.dataset.action = "leave";
-    btn.className = "btn btn-secondary";
-    btn.setAttribute("aria-label", `Leave ${session.topic}`);
-  } else {
-    btn.dataset.action = "join";
-    btn.className = "btn btn-primary";
-    btn.setAttribute("aria-label", `Join ${session.topic}`);
-    if (full) {
-      btn.textContent = "Full";
-      btn.disabled = true;
-    } else {
-      btn.textContent = "Join";
-    }
-  }
-
-  actions.appendChild(btn);
-  card.appendChild(actions);
-
-  return card;
-}
-
-// Renders session cards and updates result counts according to active filters.
-function renderSessions() {
-  const container = document.getElementById("session-cards");
-  const countEl = document.getElementById("results-count");
+// Master render: fetches data from server then paints Browse and Schedule panels.
+async function renderAll() {
+  const container = document.getElementById('session-cards');
+  const schedule = document.getElementById('joined-sessions');
+  const countEl   = document.getElementById('results-count');
   if (!container) return;
 
-  const filters = getFilters();
-  const filtered = filterSessions(state.sessions, filters);
-  const sorted = sortSessions(filtered);
+  showLoading(container);
+  if (schedule) showLoading(schedule);
+  document.getElementById('schedule-empty-message')?.setAttribute('hidden', '');
 
-  container.textContent = "";
-
-  if (sorted.length === 0) {
-    const emptyMsg = document.createElement("p");
-    emptyMsg.className = "empty-schedule-message";
-    emptyMsg.textContent = "No sessions match your filters.";
-    container.appendChild(emptyMsg);
-    if (countEl) {
-      countEl.textContent = `Showing 0 of ${state.sessions.length} sessions`;
+  try {
+    await loadSessions();
+  } catch (err) {
+    container.textContent = '';
+    const p = document.createElement('p');
+    p.className = 'empty-schedule-message';
+    p.textContent = 'Failed to load sessions. Please try again.';
+    container.appendChild(p);
+    if (countEl) countEl.textContent = '';
+    if (schedule) {
+      schedule.textContent = '';
+      const error = document.createElement('p');
+      error.className = 'empty-schedule-message';
+      error.textContent = 'Failed to load your schedule.';
+      schedule.appendChild(error);
     }
-  } else {
-    if (countEl) {
-      countEl.textContent = `Showing ${sorted.length} of ${state.sessions.length} sessions`;
-    }
-
-    sorted.forEach(session => {
-      container.appendChild(createSessionCard(session));
-    });
+    showStatus(err.message || 'Failed to load sessions.', 'error');
+    return;
   }
 
+  renderBrowse();
   renderSchedule();
 }
 
-// 11. Event wiring and bootstrapping
-// Attaches event listeners for filter inputs and user name updates.
+// Renders filtered session cards (no fetch, uses state.sessions).
+function renderBrowse() {
+  const container = document.getElementById('session-cards');
+  const countEl   = document.getElementById('results-count');
+  if (!container) return;
+
+  const filters  = getFilters();
+  const filtered = filterSessions(state.sessions, filters);
+  const sorted   = sortSessions(filtered);
+
+  container.textContent = '';
+
+  if (sorted.length === 0) {
+    const p = document.createElement('p');
+    p.className = 'empty-schedule-message';
+    p.textContent = 'No sessions match your filters.';
+    container.appendChild(p);
+  } else {
+    sorted.forEach(s => container.appendChild(createSessionCard(s)));
+  }
+
+  if (countEl) {
+    countEl.textContent = `Showing ${sorted.length} of ${state.sessions.length} sessions`;
+  }
+}
+
+// Saves current filter selections to localStorage (non-sensitive preference).
+function saveFilterPref() {
+  try {
+    const f = getFilters();
+    localStorage.setItem('sgs_filters', JSON.stringify({ course: f.course, day: f.day }));
+  } catch (e) { /* storage unavailable */ }
+}
+
+// Restores filter preferences from localStorage.
+function restoreFilterPref() {
+  try {
+    const stored = localStorage.getItem('sgs_filters');
+    if (!stored) return;
+    const p = JSON.parse(stored);
+    if (p.course) document.getElementById('filter-course').value = p.course;
+    if (p.day)    document.getElementById('filter-day').value = p.day;
+  } catch (e) { /* ignore */ }
+}
+
+// Wires filter change events to re-render Browse.
 function setupBrowseEvents() {
-  const keywordEl = document.getElementById("filter-keyword");
-  if (keywordEl) {
-    keywordEl.addEventListener("input", renderSessions);
-  }
-
-  const courseEl = document.getElementById("filter-course");
-  if (courseEl) {
-    courseEl.addEventListener("change", renderSessions);
-  }
-
-  const dayEl = document.getElementById("filter-day");
-  if (dayEl) {
-    dayEl.addEventListener("change", renderSessions);
-  }
-
-  const hideFullEl = document.getElementById("filter-hide-full");
-  if (hideFullEl) {
-    hideFullEl.addEventListener("change", renderSessions);
-  }
-
-  const userEl = document.getElementById("user-name");
-  if (userEl) {
-    userEl.addEventListener("input", (e) => {
-      saveCurrentUser(e.target.value);
-      renderSessions();
-    });
-  }
-}
-
-// Bootstraps application data, initializes user name, and performs initial render.
-function startApp() {
-  initData();
-  const userEl = document.getElementById("user-name");
-  if (userEl) {
-    userEl.value = state.currentUser;
-  }
-  populateFilterOptions();
-  setupBrowseEvents();
-  setupJoinEvents();
-  setupTabs();
-  setupScheduleEvents();
-  populateProposeOptions();
-  setupProposeForm();
-  renderSessions();
-}
-
-// 12. Status feedback, conflict detection, and session membership
-let statusTimer = null;
-
-// Displays a feedback message in the status region and clears it after 5 seconds.
-function showStatus(message, type) {
-  const region = document.getElementById("status-region");
-  if (!region) return;
-  if (statusTimer) {
-    clearTimeout(statusTimer);
-    statusTimer = null;
-  }
-  region.textContent = message;
-  region.classList.remove("status--success", "status--error");
-  if (type === "success") {
-    region.classList.add("status--success");
-  } else if (type === "error") {
-    region.classList.add("status--error");
-  }
-  statusTimer = setTimeout(() => {
-    region.textContent = "";
-    region.classList.remove("status--success", "status--error");
-    statusTimer = null;
-  }, 5000);
-}
-
-// Checks whether two session time windows overlap on the same date.
-function timesOverlap(a, b) {
-  if (a.date !== b.date) return false;
-  return toMinutes(a.start) < toMinutes(b.end) && toMinutes(b.start) < toMinutes(a.end);
-}
-
-// Finds an already joined session that conflicts in time with the given session.
-function findConflict(session, name) {
-  return state.sessions.find(s =>
-    String(s.id) !== String(session.id) &&
-    hasJoined(s, name) &&
-    timesOverlap(s, session)
-  ) || null;
-}
-
-// Validates requirements and registers the current user for a session.
-function joinSession(id) {
-  const session = state.sessions.find(s => String(s.id) === String(id));
-  if (!session) return;
-
-  const trimmedUser = (state.currentUser || "").trim();
-  if (!trimmedUser) {
-    showStatus("Please enter your name before joining a session.", "error");
-    const userEl = document.getElementById("user-name");
-    if (userEl) userEl.focus();
-    return;
-  }
-
-  if (hasJoined(session, trimmedUser)) {
-    showStatus(`You have already joined "${session.topic}".`, "error");
-    return;
-  }
-
-  if (isFull(session)) {
-    showStatus(`"${session.topic}" is already full.`, "error");
-    return;
-  }
-
-  const conflict = findConflict(session, trimmedUser);
-  if (conflict) {
-    showStatus(`Schedule conflict with "${conflict.topic}" (${formatTime(conflict.start)} - ${formatTime(conflict.end)}).`, "error");
-    return;
-  }
-
-  session.attendees.push(trimmedUser);
-  saveSessions();
-  renderSessions();
-  showStatus(`Successfully joined "${session.topic}".`, "success");
-}
-
-// Removes the current user from a session's attendee list if they are not the organizer.
-function leaveSession(id) {
-  const session = state.sessions.find(s => String(s.id) === String(id));
-  if (!session) return;
-
-  const trimmedUser = (state.currentUser || "").trim().toLowerCase();
-  if (!trimmedUser) return;
-
-  if (session.organizer.trim().toLowerCase() === trimmedUser) {
-    showStatus("Organizers cannot leave their own study session.", "error");
-    return;
-  }
-
-  session.attendees = session.attendees.filter(att => att.trim().toLowerCase() !== trimmedUser);
-  saveSessions();
-  renderSessions();
-  showStatus(`Successfully left "${session.topic}".`, "success");
-}
-
-// Delegates button click events on session cards to join or leave a study group.
-function setupJoinEvents() {
-  const container = document.getElementById("session-cards");
-  if (!container) return;
-  container.addEventListener("click", (event) => {
-    const btn = event.target.closest("button[data-action]");
-    if (!btn || btn.disabled) return;
-    const action = btn.dataset.action;
-    const id = btn.dataset.id;
-    if (action === "join") {
-      joinSession(id);
-    } else if (action === "leave") {
-      leaveSession(id);
-    }
+  const handler = () => { renderBrowse(); saveFilterPref(); };
+  ['filter-course', 'filter-day'].forEach(id => {
+    document.getElementById(id)?.addEventListener('change', handler);
   });
+  document.getElementById('filter-keyword')?.addEventListener('input', () => renderBrowse());
+  document.getElementById('filter-hide-full')?.addEventListener('change', handler);
 }
 
-// 13. Tab navigation and schedule management
-// Displays the specified tab panel and updates tab button selection and keyboard focus attributes.
-function showTab(tabName) {
-  const tabs = ["browse", "propose", "schedule"];
-  tabs.forEach(name => {
-    const btn = document.getElementById(`tab-${name}`);
-    const panel = document.getElementById(`${name}-section`);
-    const isTarget = name === tabName;
-    if (panel) {
-      if (isTarget) {
-        panel.removeAttribute("hidden");
-      } else {
-        panel.setAttribute("hidden", "");
-      }
-    }
-    if (btn) {
-      btn.setAttribute("aria-selected", isTarget ? "true" : "false");
-      btn.setAttribute("tabindex", isTarget ? "0" : "-1");
-    }
-  });
-}
-
-// Attaches click and arrow navigation events to tab buttons and initializes the default browse tab.
-function setupTabs() {
-  const tabNames = ["browse", "propose", "schedule"];
-  tabNames.forEach((name, index) => {
-    const btn = document.getElementById(`tab-${name}`);
-    if (!btn) return;
-    btn.addEventListener("click", () => showTab(name));
-    btn.addEventListener("keydown", (e) => {
-      let targetIndex = -1;
-      if (e.key === "ArrowRight") {
-        targetIndex = (index + 1) % tabNames.length;
-      } else if (e.key === "ArrowLeft") {
-        targetIndex = (index - 1 + tabNames.length) % tabNames.length;
-      }
-      if (targetIndex !== -1) {
-        e.preventDefault();
-        const targetName = tabNames[targetIndex];
-        const targetBtn = document.getElementById(`tab-${targetName}`);
-        if (targetBtn) {
-          targetBtn.focus();
-        }
-        showTab(targetName);
-      }
-    });
-  });
-  showTab("browse");
-}
-
-// Returns a sorted array of sessions that the specified user has joined.
-function getJoinedSessions(name) {
-  if (!name || typeof name !== "string" || !name.trim()) return [];
-  const joined = state.sessions.filter(session => hasJoined(session, name));
-  return sortSessions(joined);
-}
-
-// Renders the user's enrolled sessions in the schedule container or displays an empty-state message.
+/* ==========================================================================
+   8.  Schedule Panel
+   ========================================================================== */
+// Renders the user's joined sessions in the schedule panel.
 function renderSchedule() {
-  const container = document.getElementById("joined-sessions");
-  const emptyMsg = document.getElementById("schedule-empty-message");
+  const container = document.getElementById('joined-sessions');
+  const emptyMsg  = document.getElementById('schedule-empty-message');
   if (!container) return;
 
-  container.textContent = "";
-  const user = (state.currentUser || "").trim();
-  const joined = getJoinedSessions(user);
+  container.textContent = '';
+  const user = (state.currentUser || '').trim();
+
+  if (!user) {
+    if (emptyMsg) {
+      emptyMsg.removeAttribute('hidden');
+      emptyMsg.textContent = 'Please enter your name in the header to view your schedule.';
+    }
+    return;
+  }
+
+  const joined = sortSessions(state.sessions.filter(s => hasJoined(s, user)));
 
   if (joined.length === 0) {
     if (emptyMsg) {
-      emptyMsg.removeAttribute("hidden");
-      if (!user) {
-        emptyMsg.textContent = "Please enter your name in the header to view your schedule.";
-      } else {
-        emptyMsg.textContent = "You have not joined any sessions yet.";
-      }
+      emptyMsg.removeAttribute('hidden');
+      emptyMsg.textContent = 'You have not joined any sessions yet.';
     }
   } else {
-    if (emptyMsg) {
-      emptyMsg.setAttribute("hidden", "");
-    }
-    joined.forEach(session => {
-      container.appendChild(createSessionCard(session));
-    });
+    if (emptyMsg) emptyMsg.setAttribute('hidden', '');
+    joined.forEach(s => container.appendChild(createSessionCard(s)));
   }
 }
 
-// Delegates click events on joined schedule cards to join or leave a study session.
-function setupScheduleEvents() {
-  const container = document.getElementById("joined-sessions");
-  if (!container) return;
-  container.addEventListener("click", (event) => {
-    const btn = event.target.closest("button[data-action]");
+/* ==========================================================================
+   9.  Join / Leave / Delete / Edit Actions
+   ========================================================================== */
+// Joins the current user to a session via the API.
+async function joinSession(id) {
+  if (!state.currentUser.trim()) {
+    showStatus('Please enter your name first.', 'error');
+    document.getElementById('user-name')?.focus();
+    return;
+  }
+  try {
+    await syncCurrentUser();
+    const res = await apiPost('join', { id: Number(id) });
+    showStatus(res.message, 'success');
+    await renderAll();
+  } catch (err) {
+    showStatus(err.message, 'error');
+  }
+}
+
+// Removes the current user from a session via the API.
+async function leaveSession(id) {
+  if (!state.currentUser.trim()) {
+    showStatus('Please enter your name first.', 'error');
+    document.getElementById('user-name')?.focus();
+    return;
+  }
+  try {
+    await syncCurrentUser();
+    const res = await apiPost('leave', { id: Number(id) });
+    showStatus(res.message, 'success');
+    await renderAll();
+  } catch (err) {
+    showStatus(err.message, 'error');
+  }
+}
+
+// Deletes a session the current user organizes.
+async function deleteSession(id) {
+  if (!confirm('Delete this session? This cannot be undone.')) return;
+  try {
+    await syncCurrentUser();
+    const res = await apiPost('delete', { id: Number(id) });
+    showStatus(res.message, 'success');
+    await renderAll();
+  } catch (err) {
+    showStatus(err.message, 'error');
+  }
+}
+
+// Populates the propose form with session data for editing.
+function startEdit(id) {
+  const session = state.sessions.find(s => String(s.id) === String(id));
+  if (!session) return;
+
+  state.editId = session.id;
+  document.getElementById('propose-session-id').value = session.id;
+  document.getElementById('propose-course').value     = session.course_code;
+  document.getElementById('propose-topic').value      = session.topic;
+  document.getElementById('propose-date').value       = session.session_date;
+  document.getElementById('propose-start-time').value = session.start_time;
+  document.getElementById('propose-end-time').value   = session.end_time;
+  document.getElementById('propose-capacity').value   = session.capacity;
+  document.getElementById('propose-location').value   = session.location;
+  document.getElementById('propose-heading').textContent = 'Edit Session';
+  document.getElementById('propose-submit').textContent  = 'Update Session';
+
+  showTab('propose');
+}
+
+// Resets the propose form back to create mode.
+function resetProposeForm() {
+  state.editId = null;
+  document.getElementById('propose-session-id').value = '';
+  document.getElementById('propose-heading').textContent = 'Propose a Study Session';
+  document.getElementById('propose-submit').textContent  = 'Propose Study Group';
+  document.getElementById('propose-form')?.reset();
+  clearAllErrors();
+}
+
+// Delegated click handler for session card action buttons.
+function setupCardEvents(containerId) {
+  document.getElementById(containerId)?.addEventListener('click', async (e) => {
+    const btn = e.target.closest('button[data-action]');
     if (!btn || btn.disabled) return;
-    const action = btn.dataset.action;
-    const id = btn.dataset.id;
-    if (action === "join") {
-      joinSession(id);
-    } else if (action === "leave") {
-      leaveSession(id);
-    }
+    const { action, id } = btn.dataset;
+    if (action === 'join')   await joinSession(id);
+    if (action === 'leave')  await leaveSession(id);
+    if (action === 'delete') await deleteSession(id);
+    if (action === 'edit')   startEdit(id);
   });
 }
 
-// 14. Proposal creation and form validation
-const PROPOSE_ID_MAP = {
-  course: "propose-course",
-  topic: "propose-topic",
-  date: "propose-date",
-  start: "propose-start-time",
-  end: "propose-end-time",
-  capacity: "propose-capacity",
-  location: "propose-location",
-  organizer: "propose-organizer"
+/* ==========================================================================
+   10. Propose / Edit Form
+   ========================================================================== */
+const FIELD_IDS = {
+  course: 'propose-course',    topic:    'propose-topic',
+  date:   'propose-date',      start:    'propose-start-time',
+  end:    'propose-end-time',   capacity: 'propose-capacity',
+  location: 'propose-location'
 };
 
-// Returns today's local calendar date formatted as a "YYYY-MM-DD" string.
-function getTodayString() {
-  const now = new Date();
-  const y = now.getFullYear();
-  const m = String(now.getMonth() + 1).padStart(2, "0");
-  const d = String(now.getDate()).padStart(2, "0");
-  return `${y}-${m}-${d}`;
+const ERROR_IDS = {
+  course: 'course-error',       topic:    'topic-error',
+  date:   'date-error',         start:    'start-time-error',
+  end:    'end-time-error',     capacity: 'capacity-error',
+  location: 'location-error'
+};
+
+// Sets an inline error message on a form field.
+function setFieldError(key, message) {
+  const field = document.getElementById(FIELD_IDS[key]);
+  const errEl = document.getElementById(ERROR_IDS[key]);
+  if (field) { field.classList.add('invalid'); field.setAttribute('aria-invalid', 'true'); }
+  if (errEl) errEl.textContent = message;
 }
 
-// Populates the propose course dropdown from COURSES and restricts propose date to today or later.
-function populateProposeOptions() {
-  const courseSelect = document.getElementById("propose-course");
-  if (courseSelect && courseSelect.options.length <= 1) {
-    COURSES.forEach(course => {
-      const opt = document.createElement("option");
-      opt.value = course.code;
-      opt.textContent = getCourseLabel(course.code);
-      courseSelect.appendChild(opt);
-    });
-  }
-  const dateInput = document.getElementById("propose-date");
-  if (dateInput) {
-    dateInput.min = getTodayString();
-  }
+// Clears the error state from a form field.
+function clearFieldError(key) {
+  const field = document.getElementById(FIELD_IDS[key]);
+  const errEl = document.getElementById(ERROR_IDS[key]);
+  if (field) { field.classList.remove('invalid'); field.removeAttribute('aria-invalid'); }
+  if (errEl) errEl.textContent = '';
 }
 
-// Resolves a form field element from an element reference or field key.
-function resolveField(field) {
-  if (!field) return null;
-  if (typeof field !== "string") return field;
-  const id = PROPOSE_ID_MAP[field] || field;
-  return document.getElementById(id) || document.getElementById(`propose-${field}`);
-}
-
-// Sets the matching inline error message and invalid accessibility attributes on a field.
-function setFieldError(field, message) {
-  const fieldEl = resolveField(field);
-  if (!fieldEl) return;
-  const base = fieldEl.id.replace(/^propose-/, "");
-  const errorEl = document.getElementById(`${base}-error`);
-  if (errorEl) {
-    errorEl.textContent = message;
-  }
-  fieldEl.classList.add("invalid");
-  fieldEl.setAttribute("aria-invalid", "true");
-}
-
-// Clears the inline error message and invalid styling from a form field.
-function clearFieldError(field) {
-  const fieldEl = resolveField(field);
-  if (!fieldEl) return;
-  const base = fieldEl.id.replace(/^propose-/, "");
-  const errorEl = document.getElementById(`${base}-error`);
-  if (errorEl) {
-    errorEl.textContent = "";
-  }
-  fieldEl.classList.remove("invalid");
-  fieldEl.removeAttribute("aria-invalid");
-}
-
-// Clears error state and messages across all propose form fields.
+// Clears all field errors in the propose form.
 function clearAllErrors() {
-  const form = document.getElementById("propose-form");
-  if (!form) return;
-  const fields = form.querySelectorAll("input, select");
-  fields.forEach(field => clearFieldError(field));
+  Object.keys(FIELD_IDS).forEach(clearFieldError);
 }
 
-// Validates proposal input values and returns an object mapping field names to error messages.
-function validateProposal(values) {
-  const errors = {};
-
-  if (!values.topic) {
-    errors.topic = "Topic cannot be empty.";
-  } else if (values.topic.length > 80) {
-    errors.topic = "Topic must not exceed 80 characters.";
-  }
-
-  if (!values.location) {
-    errors.location = "Location cannot be empty.";
-  }
-
-  if (!values.organizer) {
-    errors.organizer = "Organizer name cannot be empty.";
-  }
-
-  if (!values.date) {
-    errors.date = "Date cannot be empty.";
-  } else if (values.date < getTodayString()) {
-    errors.date = "Date cannot be in the past.";
-  }
-
-  if (!values.start) {
-    errors.start = "Start time cannot be empty.";
-  }
-
-  if (!values.end) {
-    errors.end = "End time cannot be empty.";
-  }
-
-  if (values.start && values.end && toMinutes(values.end) <= toMinutes(values.start)) {
-    errors.end = "End time must be strictly after start time.";
-  }
-
-  const cap = Number(values.capacity);
-  if (!values.capacity || !Number.isInteger(cap) || cap < 2 || cap > 12) {
-    errors.capacity = "Capacity must be a whole number between 2 and 12.";
-  }
-
-  if (values.date && values.start && values.end && values.organizer && !errors.start && !errors.end) {
-    const tempSession = {
-      id: "temp_proposal",
-      date: values.date,
-      start: values.start,
-      end: values.end
-    };
-    const conflict = findConflict(tempSession, values.organizer);
-    if (conflict) {
-      errors.start = `Schedule conflict with "${conflict.topic}" (${formatTime(conflict.start)} - ${formatTime(conflict.end)}).`;
-    }
-  }
-
-  return errors;
-}
-
-// Constructs a new session object with an auto-incremented string ID and initial organizer attendee.
-function createSessionFromValues(values) {
-  const maxId = state.sessions.reduce((max, s) => {
-    const num = parseInt(s.id, 10);
-    return isNaN(num) ? max : Math.max(max, num);
-  }, 0);
-  return {
-    id: String(maxId + 1),
-    course: values.course,
-    topic: values.topic,
-    date: values.date,
-    start: values.start,
-    end: values.end,
-    capacity: Number(values.capacity),
-    location: values.location,
-    organizer: values.organizer,
-    attendees: [values.organizer]
-  };
-}
-
-// Sets up validation event listeners and form submission handling for the propose form.
+// Sets up validation and submission logic for the propose/edit form.
 function setupProposeForm() {
-  const form = document.getElementById("propose-form");
+  const form = document.getElementById('propose-form');
   if (!form) return;
-  form.noValidate = false;
-  form.removeAttribute("novalidate");
 
-  const fieldKeys = ["course", "topic", "date", "start", "end", "capacity", "location", "organizer"];
-  fieldKeys.forEach(key => {
-    const field = resolveField(key);
-    if (!field) return;
-    field.addEventListener("invalid", (e) => {
-      e.preventDefault();
-      setFieldError(field, field.validationMessage);
-    });
-    field.addEventListener("input", () => {
-      clearFieldError(field);
-    });
-    if (field.tagName === "SELECT") {
-      field.addEventListener("change", () => {
-        clearFieldError(field);
-      });
-    }
+  // Clear individual errors on input
+  Object.entries(FIELD_IDS).forEach(([key, id]) => {
+    const el = document.getElementById(id);
+    if (!el) return;
+    el.addEventListener('input', () => clearFieldError(key));
+    if (el.tagName === 'SELECT') el.addEventListener('change', () => clearFieldError(key));
   });
 
-  form.addEventListener("submit", (e) => {
+  form.addEventListener('submit', async (e) => {
     e.preventDefault();
     clearAllErrors();
 
     const values = {
-      course: (document.getElementById("propose-course")?.value || "").trim(),
-      topic: (document.getElementById("propose-topic")?.value || "").trim(),
-      date: (document.getElementById("propose-date")?.value || "").trim(),
-      start: (document.getElementById("propose-start-time")?.value || "").trim(),
-      end: (document.getElementById("propose-end-time")?.value || "").trim(),
-      capacity: (document.getElementById("propose-capacity")?.value || "").trim(),
-      location: (document.getElementById("propose-location")?.value || "").trim(),
-      organizer: (document.getElementById("propose-organizer")?.value || "").trim()
+      course:   document.getElementById('propose-course').value.trim(),
+      topic:    document.getElementById('propose-topic').value.trim(),
+      date:     document.getElementById('propose-date').value.trim(),
+      start:    document.getElementById('propose-start-time').value.trim(),
+      end:      document.getElementById('propose-end-time').value.trim(),
+      capacity: document.getElementById('propose-capacity').value.trim(),
+      location: document.getElementById('propose-location').value.trim()
     };
 
-    const errors = validateProposal(values);
-    const errorKeys = Object.keys(errors);
+    const action = state.editId ? 'update' : 'create';
+    const payload = { ...values };
+    if (state.editId) payload.id = Number(state.editId);
 
-    if (errorKeys.length > 0) {
-      errorKeys.forEach(key => {
-        setFieldError(key, errors[key]);
-      });
-      const firstField = resolveField(errorKeys[0]);
-      if (firstField) {
-        firstField.focus();
+    try {
+      await syncCurrentUser();
+      const res = await apiPost(action, payload);
+      showStatus(res.message, 'success');
+      resetProposeForm();
+      await renderAll();
+      showTab('browse');
+    } catch (err) {
+      if (err.fieldErrors) {
+        Object.entries(err.fieldErrors).forEach(([k, msg]) => setFieldError(k, msg));
+        const firstKey = Object.keys(err.fieldErrors)[0];
+        document.getElementById(FIELD_IDS[firstKey])?.focus();
       }
-      showStatus("Please resolve all validation errors in the form.", "error");
-      return;
+      showStatus(err.message || 'Please fix the errors above.', 'error');
     }
-
-    const newSession = createSessionFromValues(values);
-    state.sessions.push(newSession);
-    saveSessions();
-    renderSessions();
-    form.reset();
-    clearAllErrors();
-    showStatus(`Successfully proposed "${newSession.topic}".`, "success");
-    showTab("browse");
   });
 
-  const resetBtn = form.querySelector('button[type="reset"], input[type="reset"]');
-  if (resetBtn) {
-    resetBtn.addEventListener("click", () => {
-      clearAllErrors();
-    });
-  }
+  form.addEventListener('reset', () => {
+    setTimeout(() => { resetProposeForm(); }, 0);
+  });
 }
 
-// Initialize on DOM load
-document.addEventListener("DOMContentLoaded", startApp);
+/* ==========================================================================
+   11. Tab Navigation
+   ========================================================================== */
+// Shows one tab panel and updates button states.
+function showTab(name) {
+  ['browse', 'propose', 'schedule'].forEach(t => {
+    const btn   = document.getElementById(`tab-${t}`);
+    const panel = document.getElementById(`${t}-section`);
+    const active = t === name;
+    if (panel) { active ? panel.removeAttribute('hidden') : panel.setAttribute('hidden', ''); }
+    if (btn) {
+      btn.setAttribute('aria-selected', active ? 'true' : 'false');
+      btn.setAttribute('tabindex', active ? '0' : '-1');
+    }
+  });
+  // If leaving propose, reset edit state
+  if (name !== 'propose' && state.editId) resetProposeForm();
+}
+
+// Wires tab click and arrow-key navigation.
+function setupTabs() {
+  const names = ['browse', 'propose', 'schedule'];
+  names.forEach((name, i) => {
+    const btn = document.getElementById(`tab-${name}`);
+    if (!btn) return;
+    btn.addEventListener('click', () => showTab(name));
+    btn.addEventListener('keydown', (e) => {
+      let next = -1;
+      if (e.key === 'ArrowRight') next = (i + 1) % names.length;
+      if (e.key === 'ArrowLeft')  next = (i - 1 + names.length) % names.length;
+      if (next !== -1) {
+        e.preventDefault();
+        showTab(names[next]);
+        document.getElementById(`tab-${names[next]}`)?.focus();
+      }
+    });
+  });
+  showTab('browse');
+}
+
+/* ==========================================================================
+   12. User Name Sync
+   ========================================================================== */
+async function syncCurrentUser() {
+  const name = (document.getElementById('user-name')?.value || '').trim();
+  const result = await apiPost('set-user', { name });
+  state.currentUser = result.currentUser;
+  return result.currentUser;
+}
+
+// Keeps the UI responsive while persisting the selected user on blur.
+function setupUserInput() {
+  const el = document.getElementById('user-name');
+  if (!el) return;
+  el.addEventListener('input', () => {
+    const name = el.value.trim();
+    state.currentUser = name;
+    renderBrowse();
+    renderSchedule();
+  });
+  el.addEventListener('change', async () => {
+    try {
+      await syncCurrentUser();
+      renderBrowse();
+      renderSchedule();
+    } catch (err) {
+      showStatus(err.message, 'error');
+    }
+  });
+}
+
+/* ==========================================================================
+   13. Reset Demo Data
+   ========================================================================== */
+function setupResetButton() {
+  document.getElementById('reset-demo-btn')?.addEventListener('click', async () => {
+    if (!confirm('Reset all data to the original demo sessions?')) return;
+    try {
+      await apiPost('reset');
+      showStatus('Demo data restored.', 'success');
+      await renderAll();
+    } catch (err) {
+      showStatus(err.message, 'error');
+    }
+  });
+}
+
+/* ==========================================================================
+   14. Bootstrap
+   ========================================================================== */
+async function startApp() {
+  restoreFilterPref();
+  setupTabs();
+  setupBrowseEvents();
+  setupCardEvents('session-cards');
+  setupCardEvents('joined-sessions');
+  setupProposeForm();
+  setupUserInput();
+  setupResetButton();
+  await renderAll();
+}
+
+document.addEventListener('DOMContentLoaded', startApp);
