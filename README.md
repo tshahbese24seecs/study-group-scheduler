@@ -143,17 +143,37 @@ Dates and times are kept as `YYYY-MM-DD` / `HH:MM` strings (same as Assignment 2
 
 ## Screenshots
 
-### Browse (desktop)
+All screenshots are of the running Assignment 3 app against the seeded Atlas data.
+
+### Browse (desktop, anonymous)
+Anonymous visitors can see every upcoming session and filter them, but the join button becomes "Log in to join".
 ![Browse — desktop](Screenshots/main_page.png)
 
 ### Browse (mobile / responsive)
+The same page at a 414 px viewport — filter panel stacks, cards go to a single column.
 ![Browse — mobile](Screenshots/responsive_design.png)
+
+### Log in panel
+![Log in](Screenshots/login_page.png)
+
+### Browse (logged in as a student)
+Join / Leave / Join waitlist buttons replace the "Log in to join" placeholder; the full Electromagnetism session shows a "1 on waitlist" badge.
+![Browse — logged in](Screenshots/browse_logged_in.png)
 
 ### Propose / Edit form
 ![Propose form](Screenshots/propose_a_schedule.png)
 
-### My Schedule
+### My Schedule (with a waitlist entry)
+Maryam is joined to AVL Trees and is first on the Electromagnetism waitlist — she will be auto-promoted when a seat opens.
 ![My Schedule](Screenshots/user's_schedule.png)
+
+### Stats view
+Aggregated totals (sessions, seats filled, average fill rate, busiest day) and a per-course breakdown with fill bars and waitlist counts.
+![Stats view](Screenshots/stats_view.png)
+
+### Admin view
+Signed in as `admin` — the "Admin" badge appears next to the name and Edit/Delete buttons show on every session, not just the ones they organize.
+![Admin view](Screenshots/admin_view.png)
 
 ## AI assistance and attribution
 
