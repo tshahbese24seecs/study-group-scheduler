@@ -2,12 +2,12 @@
 
 A full-stack MERN application for students to browse, propose, join and manage study sessions. This is **Assignment 3** of CS 344 (Web Engineering, Fall 2026), built on top of Assignments 1 (client-side) and 2 (PHP + SQLite).
 
-> **Live demo:** _<add Render URL after deployment>_
+> **How to run this submission:** the app runs locally. Follow [Setup](#setup) below — install, drop a MongoDB URI into `server/.env`, `npm run seed`, then `npm run build` and `npm start`, and open **http://localhost:5000**. Full step-by-step instructions are in the Setup section.
 
 ## Assigned idea and rule
 
 - **Idea:** Self-chosen — Study Group Scheduler
-- **Additional instructor rule:** None
+- **Additional instructor rule:** None (self-chosen idea, so no extra rule was imposed)
 
 ## Project stages
 
@@ -143,8 +143,6 @@ Dates and times are kept as `YYYY-MM-DD` / `HH:MM` strings (same as Assignment 2
 
 ## Screenshots
 
-_(Replace these with new screenshots after running the app.)_
-
 ### Browse (desktop)
 ![Browse — desktop](Screenshots/main_page.png)
 
@@ -156,18 +154,6 @@ _(Replace these with new screenshots after running the app.)_
 
 ### My Schedule
 ![My Schedule](Screenshots/user's_schedule.png)
-
-## Deployment (Render + Atlas)
-
-1. **Atlas:** create a database user, allow network access from `0.0.0.0/0`, copy the SRV connection string.
-2. **Render → New Web Service** on this repo:
-   - Build command: `npm run build`
-   - Start command: `npm start`
-   - Environment: `NODE_ENV=production`, `MONGODB_URI`, `JWT_SECRET` (long and random), `SEED_PASSWORD`, `APP_TIMEZONE=Asia/Karachi`
-   - Health check path: `/api/health`
-3. Seed once from your machine against the Atlas URI (`npm run seed`).
-
-One service serves both the API and the built client, so no CORS setup is needed.
 
 ## AI assistance and attribution
 
